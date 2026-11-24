@@ -23,7 +23,7 @@ name = "aegis-token-fixture"
 path = "src/bin/token_fixture.rs"
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio", "matched-path"] }
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto", "use_pem"] }
 opentelemetry = { version = "0.33", default-features = false, features = ["trace"] }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }

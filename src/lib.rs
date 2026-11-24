@@ -7,7 +7,12 @@
 
 pub mod clock;
 pub mod config;
+pub mod error;
 pub mod jwt;
+pub mod model;
+pub mod routes;
+pub mod trace;
+pub mod upstream;
 
 /// The upstream gRPC contract, generated from `contracts/proto/shipment.proto`.
 pub mod proto {
