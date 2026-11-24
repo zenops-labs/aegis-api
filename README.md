@@ -11,15 +11,16 @@ against a running `aegis-shipment`, because none exists yet.
 
 This service owns:
 
-- the external HTTP contract (OpenAPI), implemented from
-  `contracts/openapi/openapi.yaml` in this repository — see `docs/CONTRACT_GAPS.md`
-  for why the copy is here rather than in `aegis-project`;
+- the external HTTP contract (OpenAPI) — canonical in
+  `aegis-project/contracts/openapi/openapi.yaml` and vendored here under a pinned
+  commit; see `docs/CONTRACT_PINNING.md`;
 - authentication enforcement — signature, `iss`, `aud`, `exp`, `nbf`, pinned
   algorithm (`docs/AUTHENTICATION.md`);
 - request validation, idempotency-key forwarding and error shaping
   (`docs/ERRORS.md`);
 - the gRPC client, with a deadline on every call and trace propagation;
-- its own image build and CI. Neither exists yet.
+- its own image build and CI. CI workflows exist (`.github/workflows/`); none has
+  been executed on a runner yet, and no image is built.
 
 It does **not** own:
 
@@ -55,7 +56,8 @@ All except the last three require a bearer JWT.
 | `src/upstream.rs` | the gRPC client, deadlines and trace metadata |
 | `src/trace.rs` | W3C trace context and request ids |
 | `src/bin/token_fixture.rs` | local token generator; never listens on a socket |
-| `contracts/` | the pinned OpenAPI and protobuf contracts |
+| `contracts/` | the vendored canonical OpenAPI and protobuf contracts, plus `PINNED_CONTRACT` naming the commit they were taken from |
+| `scripts/verify-contract-pin.sh` | proves the vendored contracts are the pinned commit |
 | `docs/` | authentication, errors, evidence, dependencies, contract gaps |
 
 ## Running it locally

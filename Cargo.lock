@@ -13,7 +13,6 @@ dependencies = [
  "opentelemetry",
  "opentelemetry_sdk",
  "prost",
- "prost-types",
  "rsa",
  "serde",
  "serde_json",

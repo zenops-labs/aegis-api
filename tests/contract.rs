@@ -16,7 +16,6 @@
 
 use std::collections::BTreeSet;
 
-use aegis_api::proto::ShipmentStatus;
 use aegis_api::proto::shipment_service_client::ShipmentServiceClient;
 use serde_yaml_ng::Value;
 
@@ -226,37 +225,41 @@ fn the_protobuf_exposes_the_four_rpcs_the_design_names() {
 }
 
 #[test]
-fn the_proto_status_enum_matches_the_external_status_enum() {
-    // The two enums are a compatibility surface: the external one is in the
-    // OpenAPI document, the internal one in the protobuf. They must agree on the
-    // four values and on the corresponding wire names.
+fn the_proto_status_matches_the_external_status_enum() {
+    // The canonical protobuf carries `status` as a string whose values are the
+    // external enum's spelling. Both sides are a compatibility surface, so the
+    // four values must agree and round-trip through the one translation point.
     use aegis_api::model::ShipmentStatus as External;
 
-    let pairs: [(ShipmentStatus, External); 4] = [
-        (ShipmentStatus::Created, External::Created),
-        (ShipmentStatus::InTransit, External::InTransit),
-        (ShipmentStatus::Delivered, External::Delivered),
-        (ShipmentStatus::Cancelled, External::Cancelled),
+    let external: [External; 4] = [
+        External::Created,
+        External::InTransit,
+        External::Delivered,
+        External::Cancelled,
     ];
 
-    for (proto, external) in pairs {
-        let round_tripped: External =
-            External::from_proto(proto as i32).expect("every external status has a proto value");
-        assert_eq!(round_tripped, external);
-        assert_eq!(external.to_proto(), proto);
+    for status in external {
+        let wire: &str = status.as_wire_str();
+        assert_eq!(
+            External::from_proto(wire),
+            Some(status),
+            "`{wire}` must round-trip through the protobuf string"
+        );
     }
 
-    // The unspecified value must never become an external status.
-    assert_eq!(
-        External::from_proto(ShipmentStatus::Unspecified as i32),
-        None
-    );
-    // Nor may an out-of-range value.
-    assert_eq!(External::from_proto(999), None);
+    // An empty string is what an unset proto3 field carries, and must never
+    // become an external status.
+    assert_eq!(External::from_proto(""), None);
+    // Nor may an unknown value, including the enum spelling the proto does not use.
+    assert_eq!(External::from_proto("SHIPMENT_STATUS_CREATED"), None);
+    assert_eq!(External::from_proto("created "), None);
 }
 
 #[test]
-fn the_openapi_status_enum_matches_the_proto_status_enum() {
+fn the_openapi_status_enum_matches_the_proto_status_strings() {
+    // The OpenAPI enum and the protobuf's documented string values are the same
+    // four words. This reads the OpenAPI side; the protobuf side is pinned by
+    // `the_proto_status_matches_the_external_status_enum`.
     let doc: Value = document();
     let values: &Vec<Value> = doc["components"]["schemas"]["ShipmentStatus"]["enum"]
         .as_sequence()

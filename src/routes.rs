@@ -190,8 +190,10 @@ fn validate_shipment_id(id: &str) -> Result<uuid::Uuid, ApiError> {
 }
 
 fn shipment_from_proto(shipment: crate::proto::Shipment) -> Result<Shipment, ApiError> {
+    // The canonical protobuf carries `status` as a string, so an unknown value is
+    // a contract violation rather than an out-of-range enum.
     let status: ShipmentStatus =
-        ShipmentStatus::from_proto(shipment.status).ok_or(ApiError::BadGateway {
+        ShipmentStatus::from_proto(&shipment.status).ok_or(ApiError::BadGateway {
             detail: "the domain service returned an unknown or unset status",
         })?;
 
@@ -201,8 +203,8 @@ fn shipment_from_proto(shipment: crate::proto::Shipment) -> Result<Shipment, Api
         origin: shipment.origin,
         destination: shipment.destination,
         status,
-        created_at: render_timestamp(shipment.created_at.as_ref()),
-        updated_at: render_timestamp(shipment.updated_at.as_ref()),
+        created_at: render_timestamp(&shipment.created_at),
+        updated_at: render_timestamp(&shipment.updated_at),
     })
 }
 
@@ -210,10 +212,10 @@ fn event_from_proto(event: crate::proto::ShipmentEvent) -> ShipmentEvent {
     // The payload is a JSON string by contract. If it does not parse, the raw
     // string is surfaced as a JSON string rather than dropped, so a timeline never
     // silently loses an entry over a formatting detail.
-    let payload: Option<serde_json::Value> = if event.payload_json.is_empty() {
+    let payload: Option<serde_json::Value> = if event.payload.is_empty() {
         None
     } else {
-        let raw: String = event.payload_json;
+        let raw: String = event.payload;
         Some(serde_json::from_str(&raw).unwrap_or(serde_json::Value::String(raw)))
     };
 
@@ -222,8 +224,8 @@ fn event_from_proto(event: crate::proto::ShipmentEvent) -> ShipmentEvent {
         shipment_id: event.shipment_id,
         event_type: event.r#type,
         payload,
-        occurred_at: render_timestamp(event.occurred_at.as_ref()),
-        recorded_at: render_timestamp(event.recorded_at.as_ref()),
+        occurred_at: render_timestamp(&event.occurred_at),
+        recorded_at: render_timestamp(&event.recorded_at),
     }
 }
 
@@ -264,6 +266,10 @@ async fn create_shipment(
         idempotency_key,
         origin: body.origin.trim().to_string(),
         destination: body.destination.trim().to_string(),
+        // The canonical contract requires a reference. The external REST body has
+        // no reference field (the OpenAPI request schema is the edge's contract),
+        // so the edge cannot invent one: see docs/CONTRACT_GAPS.md, item 5.
+        reference: String::new(),
     };
 
     let mut client = state.client.lock().await;
@@ -355,7 +361,9 @@ async fn list_events(
         .list_events(
             ListEventsRequest {
                 shipment_id: uuid.to_string(),
-                page_size,
+                // The canonical contract types this as int32. The external bound
+                // (1..=200) is enforced above, so the cast cannot narrow.
+                page_size: page_size as i32,
                 page_token: query.page_token.unwrap_or_default(),
             },
             deadline,
@@ -396,7 +404,7 @@ async fn advance_status(
         .advance_status(
             AdvanceStatusRequest {
                 id: uuid.to_string(),
-                target_status: body.status.to_proto() as i32,
+                to_status: body.status.as_wire_str().to_string(),
                 idempotency_key,
             },
             deadline,
@@ -406,17 +414,14 @@ async fn advance_status(
 
     // The domain service decides. This branch renders its decision and nothing
     // more: it does not know, and must not learn, which transitions are legal.
-    if let Some(rejection) = answer.rejected {
-        let reason: String = if rejection.reason.is_empty() {
-            "the status transition was rejected by the domain service".to_string()
-        } else {
-            rejection.reason
-        };
-        return Err(ApiError::Conflict { reason });
-    }
-
+    //
+    // A rejection arrives as FAILED_PRECONDITION, which aegis-shipment's
+    // `service::error` classifies as `UpstreamError::InvalidArgument`. The canonical
+    // contract has no `rejected` field (it is not a message field in the pinned
+    // revision), so the status code is the only rejection signal available. It is
+    // mapped to 409 by `upstream.rs`, not re-decided here.
     let shipment: crate::proto::Shipment = answer.shipment.ok_or(ApiError::BadGateway {
-        detail: "the domain service rejected without a reason and returned no shipment",
+        detail: "the domain service returned no shipment",
     })?;
     let rendered: Shipment = shipment_from_proto(shipment)?;
 

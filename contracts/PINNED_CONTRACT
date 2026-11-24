@@ -1,0 +1,22 @@
+# The contract pin for aegis-api.
+#
+# ADR-0003 rule 2: a consumer pins a tag or commit SHA, never a branch and never a
+# relative path.
+#
+# `commit` is the aegis-project commit the vendored files under contracts/ were
+# taken from. It is checked by scripts/verify-contract-pin.sh, which compares the
+# SHA-256 of each file below against the same file at that commit. The hash list
+# is the commit: no file here is authoritative on its own.
+#
+# To bump: copy the file from aegis-project at the new commit, then change
+# `commit` in the same commit. Never edit a vendored file without the pin move.
+#
+# This commit exists only in local history at the time of writing; aegis-project
+# has not been pushed with contracts/. That is recorded as a limitation in
+# docs/CONTRACT_PINNING.md rather than hidden.
+repo_url=https://github.com/zenops-labs/aegis-project.git
+commit=8333673f518ce266792c31f3890edc64c6d37068
+
+# Files verified, relative to each repository's root.
+file=contracts/openapi/openapi.yaml
+file=contracts/proto/aegis/shipment/v1/shipment.proto

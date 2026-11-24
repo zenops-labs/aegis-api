@@ -1,44 +1,35 @@
 # Contract gaps found while implementing AEGIS-054
 
-**Status:** Draft. **Next action:** the gaps in section 1 need a decision in
-`aegis-project`; sections 2 and 3 need a decision only if the owner disagrees with
-the provisional answer recorded here.
+**Status:** `Proposed`, superseded in part. Section 1 is resolved by AEGIS-062 and
+is kept because it records what the pin replaced; sections 2 and 4 now record
+gaps found against the canonical contract, and section 5 is new. **Next action:**
+section 5's two items need a contract change in `aegis-project` before the edge
+and the domain service agree.
 
 `syntax: "proto3"`, `aegis.shipment.v1`.
 
-## 1. `aegis-project/contracts/` does not exist
+## 1. RESOLVED (AEGIS-062): `aegis-project/contracts/` now exists
 
-`coordination/repositories.yaml` lists three contract paths as the authoritative
-copies:
+This section originally recorded that `aegis-project/contracts/` did not exist,
+and that this repository therefore carried a private copy. That copy turned out to
+disagree with `aegis-shipment`'s reconstruction on the **wire shapes**, not just on
+comments: `status` was an enum here and a string there, timestamps were
+`google.protobuf.Timestamp` here and RFC 3339 strings there, `CreateShipmentRequest`
+numbered `idempotency_key` as field 1 whereas the canonical contract adds a
+`reference` field, `AdvanceStatusRequest` sent an enum while canonical sends a
+string, and canonical has no `TransitionRejection` message at all. That is the
+drift ADR-0003 exists to prevent, and it was invisible to either repository's own
+tests.
 
-```
-aegis-project/contracts/openapi
-aegis-project/contracts/proto
-aegis-project/contracts/events
-```
+`aegis-project/contracts/` is canonical as of 2026-11-25. This repository now
+vendors the canonical files and pins them:
 
-None of them exists in `aegis-project` at the commit this task started from, and
-nothing under `contracts/` was found anywhere in that repository. ADR-0003 says
-"one source of truth; no copy is authoritative" — but there is no copy.
+- `contracts/PINNED_CONTRACT` names the `aegis-project` commit and the files.
+- `scripts/verify-contract-pin.sh` recomputes the SHA-256 of each vendored file
+  against the same file at that commit, and fails on any byte of difference.
 
-**What was done instead, and why.** An edge with no contract cannot be built or
-tested, so this repository carries a pinned pair:
-
-- `contracts/openapi/openapi.yaml` — producer `aegis-api`, derived from the
-  endpoint table in `docs/architecture/DATA_AND_MESSAGING.md` section 2.
-- `contracts/proto/shipment.proto` — the client view of `aegis-shipment`'s gRPC
-  service, derived from the RPC names in the same section.
-
-ADR-0003 forbids resolving a contract across repositories at build time, so the
-copy is inside this repository and the build reads it from `contracts/proto/`.
-**This is an assumption, not a decision.** When `aegis-project` publishes the
-canonical contracts:
-
-1. the file here becomes a pin of that revision and is not edited independently;
-2. `contracts/events/` stays out of this repository entirely — the edge neither
-   produces nor consumes events;
-3. this section is deleted and the version recorded in
-   `coordination/repositories.yaml` under `tested_combination`.
+The vendored files are no longer authoritative and must not be edited. See
+`docs/CONTRACT_PINNING.md` for the route and its limitation.
 
 ## 2. Endpoints the design table implies but does not fully define
 
@@ -76,3 +67,56 @@ describe, in either direction.
   from the contract rather than documented as a shape with nothing behind it. When
   a limiter lands it adds the variant, the shared response and the test entry
   together.
+
+## 5. Gaps that reconciling against the canonical proto exposed
+
+These were found by compiling this edge against the canonical contract rather than
+against its own copy. Both need a contract change in `aegis-project`; neither was
+resolved by guessing in this repository.
+
+### 5.1 The canonical `CreateShipmentRequest` requires a `reference` the REST API does not collect
+
+The canonical proto is:
+
+```protobuf
+message CreateShipmentRequest {
+  string reference = 1;   // unique, opaque
+  string origin = 2;
+  string destination = 3;
+  string idempotency_key = 4;
+}
+```
+
+The external `CreateShipment` request body in `openapi.yaml` has `origin` and
+`destination` only. A client therefore never supplies a `reference`, and the edge
+has nothing to forward. This build sends an empty string and does **not** mint one:
+inventing a reference would make the edge decide a domain value, and the domain
+service owns uniqueness.
+
+**Consequence, stated plainly:** against a real `aegis-shipment`, a create through
+this edge will very likely fail on the reference's uniqueness or non-empty
+constraint. The integration suite that would prove it needs a live PostgreSQL and
+is labelled and ignored (`tests/integration_shipment.rs`), so this is a known
+incompatibility, not a tested failure.
+
+**Options for the contract change**, in preference order:
+
+1. add `reference` to the external `CreateShipment` request schema as a required
+   client-supplied field (keeps both contracts honest, additive);
+2. have the domain service derive `reference` when it is empty (a domain change,
+   not an edge change);
+3. drop `reference` from the canonical proto if it is not part of the create call.
+
+### 5.2 The canonical `AdvanceStatusResponse` carries no rejection detail
+
+This edge maps a rejected transition to `409 Conflict`. The canonical proto has no
+`rejected` or `TransitionRejection` message, so there is no machine-readable reason
+to render and the response body's reason is generic. The status code still carries
+the outcome because `aegis-shipment` returns `FAILED_PRECONDITION` for an illegal
+transition and `upstream.rs` maps that to `409`.
+
+The local copy this repository used to carry had `TransitionRejection` with a
+`reason` field. That was one repository's invention and is **not** in the canonical
+contract, so it is gone rather than re-added here. Restoring a reason string is an
+additive contract change (a new message field), which ADR-0003 permits within the
+major version.

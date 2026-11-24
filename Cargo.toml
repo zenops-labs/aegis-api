@@ -28,8 +28,6 @@ jsonwebtoken = { version = "12", default-features = false, features = ["rust_cry
 opentelemetry = { version = "0.33", default-features = false, features = ["trace"] }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }
 prost = "0.14"
-# Referenced as `::prost_types` by the code generated from google.protobuf.Timestamp.
-prost-types = "0.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

@@ -7,8 +7,10 @@ info:
     Compatibility: additive within a major version. Fields are added, never
     repurposed or removed. A field is deprecated for one release before removal.
 
-    This is the pinned external contract. It lives here because
-    `aegis-project/contracts/openapi/` does not exist yet; see docs/CONTRACT_GAPS.md.
+    This is the canonical external contract under ADR-0003 rule 1. It was authored
+    in aegis-api on 2026-11-24 because this path did not then exist, and promoted
+    here on 2026-11-25. aegis-api now pins this file rather than keeping its own
+    authoritative copy.
 
     Authentication is a signed JWT in the `Authorization: Bearer` header, validated
     locally by aegis-api. There is no token-minting endpoint in this contract.
