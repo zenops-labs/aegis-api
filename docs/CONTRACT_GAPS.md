@@ -48,9 +48,17 @@ canonical contracts:
 | `GET /v1/shipments/{id}/events` | "paginated" with no page-size bound or token format | `page_size` default 50, range 1–200; `page_token` opaque, passed through untouched |
 | `PATCH /v1/shipments/{id}/status` | The request body is unspecified | Body is `{"status": "<target>"}`. The legal-transition table is not expressed here at all — it belongs to `aegis-shipment` |
 | `GET /metrics` | Named, but the exposition format is undecided and no crate is chosen | Returns `501` with the standard error body. Not implemented; flagged, not invented |
+| `429 Too Many Requests` | Not mentioned in the design at all, so it is unclear whether the edge is meant to limit | **Not documented and not implemented.** An earlier draft of this contract listed 429 on every operation; it was removed, because documenting a status the service cannot produce is a false promise. The contract test asserts 429 stays absent until a limiter exists |
 | Error body | Not specified anywhere | One `Error` schema: `code`, `request_id`, optional fixed-vocabulary `message`. See `docs/ERRORS.md` |
 
-## 3. Where this edge deliberately does not decide
+## 3. Endpoints this build deliberately does not add
+
+No endpoint outside the `DATA_AND_MESSAGING.md` table exists. There is no token
+endpoint (ADR-0004 item 4), no admin route, and no health route beyond the three
+named. `tests/contract.rs` fails if a route exists that the document does not
+describe, in either direction.
+
+## 4. Where this edge deliberately does not decide
 
 - **No status transition rules.** `PATCH .../status` forwards the target status.
   When the domain service answers "rejected", the edge maps that to `409` and
@@ -63,6 +71,8 @@ canonical contracts:
   `AGENTS.md` prohibition for this repository, so no cache exists in AEGIS-054.
   If the cache experiment needs one, that is a change request against ADR-0004
   and `AGENTS.md`, not a quiet addition here.
-- **No rate limiting.** `429` is documented in the contract because the response
-  schema is stable, but no limiter is installed: which component limits is
-  undecided (edge versus gateway in `aegis-gitops`).
+- **No rate limiting.** No limiter is installed, and which component limits is
+  undecided (edge versus gateway in `aegis-gitops`). Consequently `429` is absent
+  from the contract rather than documented as a shape with nothing behind it. When
+  a limiter lands it adds the variant, the shared response and the test entry
+  together.

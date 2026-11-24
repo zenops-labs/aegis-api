@@ -50,6 +50,9 @@ tower = { version = "0.5", features = ["util"] }
 # Test-only: minting tokens and generating the RSA pair the RS256 tests need.
 base64 = "0.22"
 rsa = { version = "0.10", features = ["encoding"] }
+# Test-only: reading the pinned OpenAPI document so the contract tests can assert
+# against it rather than against a hand-copied list of paths.
+serde_yaml_ng = "0.10"
 
 [build-dependencies]
 tonic-prost-build = "0.14"

@@ -70,8 +70,6 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
         '502':
           $ref: '#/components/responses/BadGateway'
         '503':
@@ -102,8 +100,6 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
         '502':
           $ref: '#/components/responses/BadGateway'
         '503':
@@ -147,8 +143,6 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
         '502':
           $ref: '#/components/responses/BadGateway'
         '503':
@@ -195,8 +189,6 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
         '502':
           $ref: '#/components/responses/BadGateway'
         '503':
@@ -402,7 +394,6 @@ components:
             - not_found
             - conflict
             - unprocessable_entity
-            - too_many_requests
             - not_implemented
             - bad_gateway
             - service_unavailable
@@ -459,15 +450,6 @@ components:
             $ref: '#/components/schemas/Error'
     UnprocessableEntity:
       description: Semantically invalid request; shape was well formed.
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/XRequestId'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    TooManyRequests:
-      description: Rate limited at the edge.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/XRequestId'
