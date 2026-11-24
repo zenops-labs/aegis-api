@@ -1,0 +1,6 @@
+# Pinned so that a local run, CI and a reviewer's machine compile with the same
+# compiler. `rustup show` reports active-toolchain at the bottom of its output.
+[toolchain]
+channel = "1.97.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

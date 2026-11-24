@@ -1,0 +1,112 @@
+syntax = "proto3";
+
+// Producer: aegis-shipment. Consumer: aegis-api.
+// Compatibility: package-versioned, additive only. Fields are never renumbered,
+// never repurposed, never removed. An enum value is never reused.
+//
+// This file is the pinned copy of the upstream contract. It lives here because
+// `aegis-project/contracts/proto/` does not exist yet; see docs/CONTRACT_GAPS.md.
+// When the control repository publishes a canonical copy this file becomes a
+// pin of that revision and must not diverge from it.
+package aegis.shipment.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service ShipmentService {
+  rpc CreateShipment(CreateShipmentRequest) returns (CreateShipmentResponse);
+  rpc GetShipment(GetShipmentRequest) returns (GetShipmentResponse);
+  // AdvanceStatus carries the caller's requested target status. The domain
+  // service owns the transition table; this contract deliberately does not
+  // express which transitions are legal.
+  rpc AdvanceStatus(AdvanceStatusRequest) returns (AdvanceStatusResponse);
+  rpc ListEvents(ListEventsRequest) returns (ListEventsResponse);
+}
+
+// Mirrors the `status` enum in DATA_AND_MESSAGING.md section 1.
+enum ShipmentStatus {
+  SHIPMENT_STATUS_UNSPECIFIED = 0;
+  SHIPMENT_STATUS_CREATED = 1;
+  SHIPMENT_STATUS_IN_TRANSIT = 2;
+  SHIPMENT_STATUS_DELIVERED = 3;
+  SHIPMENT_STATUS_CANCELLED = 4;
+}
+
+message Shipment {
+  string id = 1;
+  string reference = 2;
+  string origin = 3;
+  string destination = 4;
+  ShipmentStatus status = 5;
+  google.protobuf.Timestamp created_at = 6;
+  google.protobuf.Timestamp updated_at = 7;
+}
+
+message ShipmentEvent {
+  string id = 1;
+  string shipment_id = 2;
+  // Event type is an opaque string so a new type does not require a contract
+  // revision for consumers that only display a timeline.
+  string type = 3;
+  // JSON-encoded payload; the edge returns it verbatim and never interprets it.
+  string payload_json = 4;
+  google.protobuf.Timestamp occurred_at = 5;
+  google.protobuf.Timestamp recorded_at = 6;
+}
+
+message CreateShipmentRequest {
+  // Required. The edge forwards the client's Idempotency-Key; the domain
+  // service enforces uniqueness.
+  string idempotency_key = 1;
+  string origin = 2;
+  string destination = 3;
+}
+
+message CreateShipmentResponse {
+  Shipment shipment = 1;
+  // True when the domain service recognised the idempotency key and returned
+  // the originally created shipment instead of creating a second one.
+  bool replayed = 2;
+}
+
+message GetShipmentRequest {
+  string id = 1;
+}
+
+message GetShipmentResponse {
+  Shipment shipment = 1;
+}
+
+message AdvanceStatusRequest {
+  string id = 1;
+  ShipmentStatus target_status = 2;
+  string idempotency_key = 3;
+}
+
+message AdvanceStatusResponse {
+  Shipment shipment = 1;
+  bool replayed = 2;
+  // Set when the domain service rejected the transition. `rejected` is a real
+  // field rather than a gRPC error so the edge can distinguish a rule outcome
+  // from a transport, deadline or availability failure. The edge maps it to 409
+  // and never decides the rule itself.
+  TransitionRejection rejected = 3;
+}
+
+message TransitionRejection {
+  ShipmentStatus from_status = 1;
+  ShipmentStatus to_status = 2;
+  // Machine-readable reason, rendered to the client as-is.
+  string reason = 3;
+}
+
+message ListEventsRequest {
+  string shipment_id = 1;
+  // Page size. The domain service enforces its own upper bound.
+  uint32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListEventsResponse {
+  repeated ShipmentEvent events = 1;
+  string next_page_token = 2;
+}

@@ -53,7 +53,10 @@ target/
 node_modules/
 dist/
 build/
-bin/
+# Anchored on purpose: an unanchored `bin/` also matches `src/bin/`, which is a
+# standard Cargo location for extra binaries. This repository keeps the token
+# fixture generator there, and it must not be silently ignored.
+/bin/
 .tmp/
 tmp/
 *.log

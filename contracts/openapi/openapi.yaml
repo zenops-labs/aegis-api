@@ -1,0 +1,513 @@
+openapi: 3.1.0
+info:
+  title: Aegis Shipment API
+  version: 0.1.0
+  description: |
+    Producer: aegis-api. Consumers: aegis-api contract tests, aegis-gitops documentation.
+    Compatibility: additive within a major version. Fields are added, never
+    repurposed or removed. A field is deprecated for one release before removal.
+
+    This is the pinned external contract. It lives here because
+    `aegis-project/contracts/openapi/` does not exist yet; see docs/CONTRACT_GAPS.md.
+
+    Authentication is a signed JWT in the `Authorization: Bearer` header, validated
+    locally by aegis-api. There is no token-minting endpoint in this contract.
+servers:
+  - url: http://localhost:8080
+    description: Local development only. Exposure and TLS belong to aegis-gitops.
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: shipments
+  - name: operations
+    description: Unauthenticated. Intended for kubelet probes and the metrics scraper.
+
+paths:
+  /v1/shipments:
+    post:
+      tags: [shipments]
+      operationId: createShipment
+      summary: Create a shipment
+      description: |
+        Idempotent on the `Idempotency-Key` header, which is required. The
+        uniqueness constraint is enforced by aegis-shipment, not by this service.
+        Replaying the same key returns the originally created shipment.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateShipmentRequest'
+      responses:
+        '201':
+          description: Created.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Location:
+              description: The URL of the created shipment.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shipment'
+        '200':
+          description: Replayed an earlier request with the same idempotency key.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shipment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+
+  /v1/shipments/{id}:
+    get:
+      tags: [shipments]
+      operationId: getShipment
+      summary: Read one shipment
+      parameters:
+        - $ref: '#/components/parameters/ShipmentId'
+      responses:
+        '200':
+          description: The shipment.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shipment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+
+  /v1/shipments/{id}/events:
+    get:
+      tags: [shipments]
+      operationId: listShipmentEvents
+      summary: The tracking timeline, paginated
+      parameters:
+        - $ref: '#/components/parameters/ShipmentId'
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: page_token
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of events.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+
+  /v1/shipments/{id}/status:
+    patch:
+      tags: [shipments]
+      operationId: advanceShipmentStatus
+      summary: Advance the status
+      description: |
+        Requests a target status. The transition table lives in aegis-shipment;
+        this service forwards the request and renders the domain service's answer.
+        An illegal transition returns 409 with the reason supplied by the domain
+        service, never one invented here.
+      parameters:
+        - $ref: '#/components/parameters/ShipmentId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdvanceStatusRequest'
+      responses:
+        '200':
+          description: The shipment after the transition.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shipment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+
+  /healthz:
+    get:
+      tags: [operations]
+      operationId: healthz
+      summary: Liveness
+      description: >
+        Reports that the process is alive. It deliberately does not check
+        dependencies: a liveness probe that fails when aegis-shipment is down
+        restarts every pod during an upstream outage.
+      security: []
+      responses:
+        '200':
+          description: The process is alive.
+          content:
+            text/plain:
+              schema: { type: string }
+
+  /readyz:
+    get:
+      tags: [operations]
+      operationId: readyz
+      summary: Readiness
+      description: >
+        Reports whether this instance can serve traffic. Reflects dependency
+        reachability, so a dependency outage removes instances from the endpoints
+        without restarting them.
+      security: []
+      responses:
+        '200':
+          description: Ready to serve.
+          content:
+            text/plain:
+              schema: { type: string }
+        '503':
+          description: Not ready.
+          content:
+            text/plain:
+              schema: { type: string }
+
+  /metrics:
+    get:
+      tags: [operations]
+      operationId: metrics
+      summary: Telemetry
+      description: >
+        Not implemented in AEGIS-054. Reserved by DATA_AND_MESSAGING.md section 2;
+        the response shape is undecided because the exposition format is a
+        separate decision. Flagged in docs/CONTRACT_GAPS.md.
+      security: []
+      responses:
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >
+        Signed JWT. The edge enforces signature, iss, aud, exp and nbf, with the
+        algorithm pinned to the single value in its own configuration.
+
+  parameters:
+    ShipmentId:
+      name: id
+      in: path
+      required: true
+      description: UUID of the shipment. Validated for shape at the edge only.
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Client-supplied key, opaque to the edge. Forwarded to aegis-shipment,
+        which enforces uniqueness. Bounded in length so a client cannot store an
+        unbounded blob in the domain database.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+
+  headers:
+    XRequestId:
+      description: >
+        Correlation id for this request, also exported as the W3C trace id. Quote
+        this in a bug report; the response body carries nothing else.
+      schema:
+        type: string
+
+  schemas:
+    ShipmentStatus:
+      type: string
+      enum: [created, in_transit, delivered, cancelled]
+
+    Shipment:
+      type: object
+      required: [id, reference, origin, destination, status, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+          description: Opaque, unique, assigned by aegis-shipment.
+        origin:
+          type: string
+        destination:
+          type: string
+        status:
+          $ref: '#/components/schemas/ShipmentStatus'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CreateShipmentRequest:
+      type: object
+      required: [origin, destination]
+      additionalProperties: false
+      properties:
+        origin:
+          type: string
+          minLength: 1
+          maxLength: 64
+        destination:
+          type: string
+          minLength: 1
+          maxLength: 64
+
+    AdvanceStatusRequest:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          $ref: '#/components/schemas/ShipmentStatus'
+
+    ShipmentEvent:
+      type: object
+      required: [id, shipment_id, type, occurred_at, recorded_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        shipment_id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        payload:
+          type: [object, 'null']
+          description: Carried through from the domain service without interpretation.
+        occurred_at:
+          type: string
+          format: date-time
+        recorded_at:
+          type: string
+          format: date-time
+
+    EventPage:
+      type: object
+      required: [events]
+      additionalProperties: false
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShipmentEvent'
+        next_page_token:
+          type: [string, 'null']
+
+    Error:
+      type: object
+      description: |
+        The only error body this service returns. It carries a stable machine
+        code and the request id. It deliberately carries no upstream message, no
+        reason string for an infrastructure failure and no backtrace.
+      required: [code, request_id]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          description: Stable identifier, safe to branch on in a client.
+          enum:
+            - unauthorized
+            - forbidden
+            - bad_request
+            - not_found
+            - conflict
+            - unprocessable_entity
+            - too_many_requests
+            - not_implemented
+            - bad_gateway
+            - service_unavailable
+            - gateway_timeout
+            - internal_error
+        request_id:
+          type: string
+          description: Matches the X-Request-Id response header.
+        message:
+          type: string
+          description: >
+            Short human summary drawn from a fixed vocabulary for this code.
+            Never interpolated from an upstream error or a panic message.
+
+  responses:
+    BadRequest:
+      description: Malformed request, bad parameter or a value out of range.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing, malformed or invalid JWT.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+        WWW-Authenticate:
+          description: Always `Bearer`.
+          schema: { type: string }
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: No such shipment.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: The domain service rejected the status transition.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    UnprocessableEntity:
+      description: Semantically invalid request; shape was well formed.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Rate limited at the edge.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotImplemented:
+      description: Endpoint reserved by the design but not built yet.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BadGateway:
+      description: The domain service answered with something this edge cannot use.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ServiceUnavailable:
+      description: The domain service is unreachable.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    GatewayTimeout:
+      description: The deadline expired before the domain service answered.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
