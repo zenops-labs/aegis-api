@@ -110,8 +110,9 @@ impl ShipmentClient {
         if let Some(parent) = traceparent
             && let Ok(value) = MetadataValue::try_from(parent)
         {
-            let key: tonic::metadata::MetadataKey<tonic::metadata::Ascii> =
-                TRACEPARENT_HEADER.parse().expect("static ASCII key");
+            // `from_static` is the infallible constructor: no `unwrap` belongs on
+            // a request path, even for a literal that cannot fail.
+            let key = tonic::metadata::MetadataKey::from_static(TRACEPARENT_HEADER);
             request.metadata_mut().insert(key, value);
         }
         request
