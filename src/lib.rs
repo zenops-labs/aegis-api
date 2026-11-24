@@ -5,6 +5,10 @@
 //! forwards and renders. A function here that inspects a status value to decide
 //! whether a transition is legal is a bug, not a feature.
 
+pub mod clock;
+pub mod config;
+pub mod jwt;
+
 /// The upstream gRPC contract, generated from `contracts/proto/shipment.proto`.
 pub mod proto {
     tonic::include_proto!("aegis.shipment.v1");

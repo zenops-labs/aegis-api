@@ -7,12 +7,14 @@ name = "aegis-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "http-body-util",
  "jsonwebtoken",
  "opentelemetry",
  "opentelemetry_sdk",
  "prost",
  "prost-types",
+ "rsa",
  "serde",
  "serde_json",
  "thiserror",

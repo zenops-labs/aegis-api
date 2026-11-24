@@ -44,8 +44,12 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"]
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
+# Response-body reading and router driving for the HTTP tests.
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }
+# Test-only: minting tokens and generating the RSA pair the RS256 tests need.
+base64 = "0.22"
+rsa = { version = "0.10", features = ["encoding"] }
 
 [build-dependencies]
 tonic-prost-build = "0.14"
