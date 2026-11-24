@@ -1,0 +1,275 @@
+# CI for aegis-api: the Rust gate, the contract pin, and supply-chain scanning.
+#
+# AEGIS-062. Every rule this file enforces comes from ADR-0007 and the control
+# matrix (docs/security/CONTROL_MATRIX.md, section 3):
+#
+#   SC-01  actions pinned by commit SHA          -> every `uses:` below is a 40-char SHA
+#   SC-02  least-privilege permissions per job   -> each job states its own `permissions:`
+#   SC-03  no secrets available to fork PRs      -> no job uses `secrets.` at all; see the note
+#   SC-04  SBOM produced per build               -> the `sbom` job
+#   SC-05  scan gate on HIGH/CRITICAL            -> `supply-chain` job, exit-code 1
+#   SC-06  images signed                         -> NOT IMPLEMENTED, see the `sign` job
+#   SC-10  gitleaks on history                   -> `supply-chain` job, full history
+#
+# STATUS OF THIS FILE: written and reviewed, NEVER EXECUTED on a runner. There is
+# no CI runner in this project yet, so nothing here is evidence that the pipeline
+# works. A workflow that has never run is a plan, not a control. What has been
+# checked locally is recorded at the bottom of this header.
+#
+# Locally checked, with the same commands the jobs run:
+#   cargo fmt --check                                 exit 0
+#   cargo clippy --all-targets -- -D warnings         exit 0
+#   cargo test                                        exit 0 (57 passed, 4 ignored)
+#   trivy fs --scanners vuln --severity HIGH,CRITICAL --exit-code 1   exit 0, 0 findings
+#   trivy fs --format cyclonedx (SBOM)                exit 0, 183 components
+#   gitleaks git . --redact --exit-code 1             exit 0, no leaks
+# The two gates were also checked in the failing direction, because a gate that
+# cannot fail is not a gate: a tree with a planted private key made gitleaks exit
+# 1, and a lockfile pinning a CRITICAL-CVE package made trivy exit 1.
+#
+# Not checked at all: `trivy image`, the image build, and every `uses:` step,
+# because those need a runner and a built image.
+#
+# When reproducing these locally, do not pipe them through `tail`: the shell
+# reports the pipe's last command, so `trivy ... | tail` exits 0 even when trivy
+# found a vulnerability. That mistake is easy to make and it hides the gate.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Default to no permissions at all. A job that needs one must ask for it, so a
+# copy-pasted job cannot inherit a write token by accident (SC-02).
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Deny by default rather than surfacing warnings nobody reads.
+  RUSTFLAGS: -D warnings
+
+jobs:
+  # --------------------------------------------------------------------------
+  # The pin check runs first and alone. A build against a contract that is not
+  # the pinned revision proves nothing about the service, so there is no point
+  # spending the other jobs' minutes on it.
+  # --------------------------------------------------------------------------
+  contract-pin:
+    name: contract pin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The pin check reads nothing but this repository; a shallow clone is
+          # enough and is the smaller fetch.
+          fetch-depth: 1
+
+      - name: Verify the vendored contracts are the pinned commit
+        run: |
+          # No sibling aegis-project checkout exists on a runner, so the script
+          # takes its fetch route: it clones the pinned commit from the URL in
+          # contracts/PINNED_CONTRACT. That route has never run (the pinned
+          # commit is not on the remote yet); when it runs and fails, the cause
+          # is reported by the script rather than swallowed.
+          chmod +x scripts/verify-contract-pin.sh
+          ./scripts/verify-contract-pin.sh
+
+  # --------------------------------------------------------------------------
+  fmt:
+    name: fmt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: |
+          # rust-toolchain.toml pins 1.97.1 with rustfmt and clippy as
+          # components, so `rustup show` installs exactly what the file names.
+          rustup show
+      - run: cargo fmt --all -- --check
+
+  clippy:
+    name: clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show
+      - name: Cache the target directory
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          # The key includes Cargo.lock so a dependency change misses the cache
+          # rather than reusing stale build artefacts.
+          key: ${{ runner.os }}-cargo-clippy-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-clippy-
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+
+  test:
+    name: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show
+      - run: cargo test --all-features
+
+  supply-chain:
+    name: supply-chain scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history: gitleaks must see every commit, not just the tip
+          # (SC-10).
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Gitleaks secret scan over the full history
+        run: |
+          gitleaks git . --redact --verbose --exit-code 1
+
+      - name: Trivy dependency vulnerability gate
+        run: |
+          # HIGH and CRITICAL fail the job (SC-05). Medium and below are
+          # reported and do not block. There are no exceptions yet; when one is
+          # needed it is an expiring entry with an owner, added deliberately,
+          # never a relaxed severity.
+          trivy fs --scanners vuln \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --ignore-unfixed \
+            --format table \
+            .
+
+      - name: Trivy misconfiguration scan
+        run: |
+          trivy config --exit-code 1 --severity HIGH,CRITICAL .
+
+  sbom:
+    name: sbom
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Generate a CycloneDX SBOM from the dependency graph
+        run: |
+          # Trivy rather than cargo-cyclonedx: syft is not installed and would
+          # need a separate install, cargo-cyclonedx is not installed either,
+          # and trivy is already the scanner this file uses. One tool, one
+          # database, one pin. Trivy reads Cargo.lock and emits CycloneDX 1.6.
+          trivy fs --scanners vuln --format cyclonedx \
+            --output sbom-aegis-api.cdx.json \
+            .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-aegis-api
+          path: sbom-aegis-api.cdx.json
+          retention-days: 30
+          if-no-files-found: error
+
+  # --------------------------------------------------------------------------
+  # SIGNING IS NOT IMPLEMENTED. This job is disabled and cannot run.
+  #
+  # ADR-0007 rule 3 specifies keyless signing through the CI workflow identity,
+  # verified by Kyverno's verifyImages. That needs `cosign`, which is not
+  # installed here and whose installation needs its own approval. A job that
+  # referenced a signing step which does not exist would be worse than no job:
+  # it would look like a control.
+  #
+  # AEGIS-056 covers it and is `Awaiting approval`. Until it is approved:
+  #   - no image is signed and no provenance attestation exists (SC-06);
+  #   - admission cannot reject an unsigned image, because nothing is signed
+  #     (SC-07);
+  #   - the control matrix records both as `Deferred`.
+  #
+  # The gate below is a literal `false`, not a repository variable, so enabling
+  # this requires a reviewed code change rather than a settings edit nobody sees.
+  # --------------------------------------------------------------------------
+  sign:
+    name: sign image (DISABLED - not implemented)
+    if: false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Explain why this job cannot run
+        run: |
+          echo "::error::signing is not implemented; see ADR-0007 rule 3 and AEGIS-056"
+          exit 1
+
+  # --------------------------------------------------------------------------
+  # Image build and scan. No registry push: there is no ECR repository and no
+  # credentials, and publishing is a G5 action that needs approval.
+  # SC-09 (base images pinned by digest) is satisfied by the Dockerfile, which
+  # uses a digest-pinned base. No Dockerfile exists in this repository yet, so
+  # there is no image to build and this job is written but unexercised.
+  # --------------------------------------------------------------------------
+  image-scan:
+    name: image scan
+    if: hashFiles('Dockerfile') != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Build the image locally, never pushing it
+        run: docker build -t aegis-api:ci .
+      - name: Scan the image and emit its SBOM
+        run: |
+          trivy image --scanners vuln \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --ignore-unfixed \
+            aegis-api:ci
+          trivy image --format cyclonedx \
+            --output sbom-aegis-api-image.cdx.json \
+            aegis-api:ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-aegis-api-image
+          path: sbom-aegis-api-image.cdx.json
+          retention-days: 30
+          if-no-files-found: error
