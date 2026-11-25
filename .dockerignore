@@ -1,0 +1,42 @@
+# Build context for AEGIS-067. Everything the Dockerfile needs is Cargo.toml,
+# Cargo.lock, rust-toolchain.toml, build.rs, src/ and contracts/. Everything else
+# is excluded, and the exclusions are the security boundary: a secret that reaches
+# the builder layer is copied into a layer even when the final stage drops it.
+
+# Build output and VCS state. `target/` alone is several gigabytes on a machine
+# that has run `cargo test` once, and none of it is an input to a release build.
+target/
+.git/
+
+# Secrets and credentials. These are already .gitignore'd; this file repeats them
+# because a build context is a different leak path from a git index.
+.env
+.env.*
+*.local
+*.local.*
+*.pem
+*.key
+credentials.csv
+*.tfstate
+*.tfstate.*
+*.tfplan
+kubeconfig
+kubeconfig.*
+*.kubeconfig
+.kube/
+cosign.key
+cosign.pub
+secrets.yaml
+*secret*.yaml
+
+# Documentation, CI and editor material are not build inputs. Excluding them
+# keeps the context small and stops a doc edit from invalidating the build.
+docs/
+.github/
+README.md
+NOTICE
+LICENSE
+.idea/
+.vscode/
+.DS_Store
+.agent-tmp/
