@@ -70,7 +70,19 @@ impl Telemetry {
         tracing_subscriber::registry()
             .with(filter)
             .with(otel_layer)
-            .with(tracing_subscriber::fmt::layer().json())
+            // `.with_current_span(true)` puts the active span's fields into every
+            // log line, including the `trace_id` field the request span records.
+            // Without it a log line and a trace are two unrelated records: the
+            // trace id exists in Tempo and the log exists in Loki, and no query
+            // can join them. That was the last gap in the ADR-0010 acceptance
+            // test -- both signals present, neither linkable.
+            //
+            // `.with_span_list(false)`: the span list adds a nested array to
+            // every line and Loki queries over it are awkward. The current
+            // span's fields are what a trace-to-log lookup needs.
+            .with(tracing_subscriber::fmt::layer().json()
+                .with_current_span(true)
+                .with_span_list(false))
             .try_init()?;
 
         Ok(Telemetry { provider })

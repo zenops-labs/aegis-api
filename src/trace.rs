@@ -129,6 +129,19 @@ pub async fn request_id_layer(mut request: Request, next: Next) -> Response {
         use tracing::Instrument as _;
         next.run(request).instrument(span).await
     };
+
+    // Log the completed request INSIDE the span so the line carries `trace_id`.
+    //
+    // Without this the edge only logged rejections, so a successful request
+    // produced a trace in Tempo and no log line anywhere -- and a trace-to-log
+    // click-through had nothing to find. The log is the join key between the two
+    // backends, which is the whole point of correlating them.
+    tracing::info!(
+        status = response.status().as_u16(),
+        trace_id = %context.trace_id,
+        "request completed"
+    );
+
     finish(response, &context.trace_id).await
 }
 
