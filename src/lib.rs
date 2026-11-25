@@ -12,6 +12,7 @@ pub mod jwt;
 pub mod metrics;
 pub mod model;
 pub mod routes;
+pub mod telemetry;
 pub mod trace;
 pub mod upstream;
 

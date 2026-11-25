@@ -113,8 +113,39 @@ async fn require_bearer_auth(
 }
 
 /// The downstream `traceparent` for this request, if the layer ran.
+/// The `traceparent` to send downstream.
+///
+/// Read from the **active OpenTelemetry span**, not from the inbound header.
+/// Those two are different values and using the header broke correlation
+/// outright: the edge started its own span, the inbound id was forwarded
+/// unchanged, and aegis-shipment then continued the *client's* trace while the
+/// edge's span lived in a different one. Two traces, one request, nothing joined.
+///
+/// Reading the active context means whatever span the edge actually created is
+/// the parent of the downstream call, which is what makes one request one trace.
+///
+/// Falls back to the parsed context when no OTel span is active, so a build without
+/// an exporter still propagates a header rather than losing it.
 fn traceparent_of(trace: &TraceContext) -> String {
-    trace.to_traceparent()
+    use opentelemetry::trace::TraceContextExt as _;
+    use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+
+    let span = tracing::Span::current();
+    let context = span.context();
+    let span_ref = context.span();
+    let span_context = span_ref.span_context();
+
+    if span_context.is_valid() {
+        let flags: &str = if span_context.is_sampled() { "01" } else { "00" };
+        format!(
+            "00-{}-{}-{}",
+            span_context.trace_id(),
+            span_context.span_id(),
+            flags
+        )
+    } else {
+        trace.to_traceparent()
+    }
 }
 
 fn require_idempotency_key(headers: &HeaderMap) -> Result<String, ApiError> {

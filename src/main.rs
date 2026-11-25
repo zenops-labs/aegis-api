@@ -16,14 +16,10 @@ use aegis_api::upstream::ShipmentClient;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // JSON logs with a stable field name for the trace id, so a log query and a
-    // trace query agree on the identifier.
-    tracing_subscriber::fmt()
-        .json()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .init();
+    // trace query agree on the identifier. The OTLP exporter is installed only
+    // when OTEL_EXPORTER_OTLP_ENDPOINT is set, so a local run without a
+    // collector behaves exactly as before.
+    let telemetry = aegis_api::telemetry::Telemetry::init("aegis-api")?;
 
     let config: Config = Config::from_env()?;
     let validator: Arc<JwtValidator> = Arc::new(JwtValidator::new(&config.jwt)?);
@@ -54,6 +50,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
+
+    // Drain in-flight requests first (above), then flush buffered spans. Doing
+    // this in the other order would truncate the traces of the very requests
+    // that were still running.
+    telemetry.shutdown();
+    tracing::info!("aegis-api stopped");
 
     Ok(())
 }

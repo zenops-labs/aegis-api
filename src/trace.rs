@@ -107,7 +107,28 @@ pub async fn request_id_layer(mut request: Request, next: Next) -> Response {
         .insert(RequestId(context.trace_id.clone()));
     request.extensions_mut().insert(context.clone());
 
-    let response: Response = next.run(request).await;
+    // The span the trace is built from. `otel.name` and `http.request.method`
+    // give Tempo a usable name and a filterable attribute; without a span here
+    // the edge emitted nothing and every request produced only the downstream
+    // service's trace.
+    //
+    // The trace id is recorded as a field so a Loki query for it and a Tempo
+    // lookup of it agree, which is the whole point of correlation.
+    let method: String = request.method().to_string();
+    let path: String = request.uri().path().to_owned();
+    let span = tracing::info_span!(
+        "http_request",
+        otel.name = %format!("{method} {path}"),
+        otel.kind = "server",
+        http.request.method = %method,
+        url.path = %path,
+        trace_id = %context.trace_id,
+    );
+
+    let response: Response = {
+        use tracing::Instrument as _;
+        next.run(request).instrument(span).await
+    };
     finish(response, &context.trace_id).await
 }
 

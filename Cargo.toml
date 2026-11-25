@@ -25,8 +25,18 @@ path = "src/bin/token_fixture.rs"
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio", "matched-path"] }
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto", "use_pem"] }
+# OpenTelemetry, OTLP and the exporter that actually ships a span.
+# Licence: Apache-2.0 (opentelemetry-otlp), MIT/Apache-2.0 (opentelemetry,
+# opentelemetry_sdk). Recorded in docs/DEPENDENCIES.md.
+#
+# Until this existed, aegis-api propagated a W3C `traceparent` correctly and
+# emitted no span of its own, so every request produced one trace from
+# aegis-shipment and nothing from the edge. The chain looked connected and was
+# not: propagation without export is a header echo, not observability.
 opentelemetry = { version = "0.33", default-features = false, features = ["trace"] }
-opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace", "rt-tokio"] }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["trace", "grpc-tonic"] }
+tracing-opentelemetry = "0.34"
 prost = "0.14"
 # Application metrics. The handler previously returned 501, which was honest but
 # left every Prometheus alert on request rate evaluating an empty series -- an
