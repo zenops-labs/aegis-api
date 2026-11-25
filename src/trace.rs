@@ -122,8 +122,22 @@ pub async fn request_id_layer(mut request: Request, next: Next) -> Response {
         otel.kind = "server",
         http.request.method = %method,
         url.path = %path,
-        trace_id = %context.trace_id,
+        // NOT named `trace_id`. OpenTelemetry's own layer emits a `trace_id`
+        // field on every line, and a span field of the same name shadows it with
+        // a plain string. That shadowing is why a request could carry one id in
+        // the header and a DIFFERENT one in the log and in Tempo -- the custom
+        // field won the name. The request id is kept under its own name.
+        request_id = %context.trace_id,
     );
+
+    // Adopt the inbound trace id as this span's PARENT. Without it the span
+    // starts a new trace, so the id recorded in the log is only a string and the
+    // exported span carries a DIFFERENT id. Tempo and Loki then cannot be joined
+    // by the id a client sent, which defeats the point of correlating them.
+    {
+        use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+        let _ = span.set_parent(remote_context(&context.trace_id));
+    }
 
     let response: Response = {
         use tracing::Instrument as _;
@@ -187,4 +201,31 @@ async fn finish(mut response: Response, request_id: &str) -> Response {
     }
 
     Response::from_parts(parts, axum::body::Body::from(bytes))
+}
+
+/// A remote OTel parent built from a bare trace id.
+///
+/// The edge decides its trace id before any OTel span exists, so there is no
+/// span to read a parent from yet. This builds one with an INVALID span id: the
+/// caller's real span id is unknown here, and inventing a plausible value would
+/// create a parent link pointing at nothing. An invalid span id still marks the
+/// context remote and lets the first local span continue the same trace.
+pub fn remote_context(trace_id: &str) -> opentelemetry::Context {
+    use opentelemetry::trace::{
+        SpanContext, SpanId, TraceContextExt as _, TraceFlags, TraceId, TraceState,
+    };
+
+    let Ok(parsed) = TraceId::from_hex(trace_id) else {
+        return opentelemetry::Context::new();
+    };
+
+    let span_context: SpanContext = SpanContext::new(
+        parsed,
+        SpanId::INVALID,
+        TraceFlags::SAMPLED,
+        true,
+        TraceState::default(),
+    );
+
+    opentelemetry::Context::new().with_remote_span_context(span_context)
 }
