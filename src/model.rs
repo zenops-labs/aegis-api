@@ -65,6 +65,15 @@ pub struct Shipment {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateShipmentRequest {
+    // The canonical protobuf requires a reference of 4 to 64 characters, and the
+    // domain service rejects an empty one with INVALID_ARGUMENT. This field was
+    // absent, so the edge sent `reference: ""` and every create failed as
+    // `bad_request` at the domain boundary while the edge looked healthy.
+    //
+    // Making it required here is the honest fix: it is a required field of the
+    // contract the edge claims to implement, and an optional field that the
+    // server always rejects is worse than a required one that says so.
+    pub reference: String,
     pub origin: String,
     pub destination: String,
 }

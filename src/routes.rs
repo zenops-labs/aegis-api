@@ -266,10 +266,12 @@ async fn create_shipment(
         idempotency_key,
         origin: body.origin.trim().to_string(),
         destination: body.destination.trim().to_string(),
-        // The canonical contract requires a reference. The external REST body has
-        // no reference field (the OpenAPI request schema is the edge's contract),
-        // so the edge cannot invent one: see docs/CONTRACT_GAPS.md, item 5.
-        reference: String::new(),
+        // Passed through rather than invented. The domain service requires 4 to
+        // 64 characters of A-Z, a-z, 0-9 or '-', and this field used to be a
+        // hardcoded empty string, which made every create fail at the domain
+        // boundary as `bad_request`. Validation now happens once, in the domain
+        // service that owns the rule, and its rejection maps to 422.
+        reference: body.reference.trim().to_string(),
     };
 
     let mut client = state.client.lock().await;

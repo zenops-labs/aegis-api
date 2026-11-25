@@ -191,9 +191,12 @@ fn classify_status(status: &tonic::Status) -> UpstreamError {
         Code::InvalidArgument => UpstreamError::InvalidArgument {
             detail: "the domain service rejected the request as invalid",
         },
-        Code::FailedPrecondition => UpstreamError::Protocol {
-            detail: "the domain service reported a precondition failure",
-        },
+        // An illegal state transition is a conflict between the request and the
+        // resource's current state, so it maps to AlreadyExists (HTTP 409), not
+        // to Protocol. Mapping it to Protocol produced 502 Bad Gateway, which
+        // blamed the domain service for a client mistake and would page an
+        // on-call engineer for a request that no server fault caused.
+        Code::FailedPrecondition => UpstreamError::AlreadyExists,
         Code::ResourceExhausted => UpstreamError::Unavailable,
         Code::PermissionDenied | Code::Unauthenticated => UpstreamError::Internal {
             detail: "the edge is not authorised by the domain service",
