@@ -9,6 +9,7 @@ pub mod clock;
 pub mod config;
 pub mod error;
 pub mod jwt;
+pub mod metrics;
 pub mod model;
 pub mod routes;
 pub mod trace;

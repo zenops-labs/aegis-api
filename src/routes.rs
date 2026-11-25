@@ -461,10 +461,32 @@ async fn readyz(State(state): State<Arc<AppState>>) -> Response {
     }
 }
 
-/// Reserved by the design, not built by AEGIS-054. Returning 501 is honest; a
-/// fake metrics page would be worse than the absence of one.
+/// Prometheus text exposition for this process.
+///
+/// Returns 200 with a well-formed body even before the first request, because a
+/// fresh pod is scraped immediately and an error response records the target as
+/// down.
 async fn metrics() -> Response {
-    ApiError::NotImplemented.into_response_with("")
+    match crate::metrics::Metrics::global().render() {
+        Ok(body) => (
+            StatusCode::OK,
+            [(
+                axum::http::header::CONTENT_TYPE,
+                "text/plain; version=0.0.4; charset=utf-8",
+            )],
+            body,
+        )
+            .into_response(),
+        Err(error) => {
+            // The registry cannot fail to encode in practice, but an HTTP 500
+            // with no detail is still correct: the body must not leak internals.
+            tracing::error!(error = %error, "metrics could not be rendered");
+            ApiError::Internal {
+                detail: "metrics could not be rendered",
+            }
+            .into_response_with("")
+        }
+    }
 }
 
 // ---------------------------------------------------------------------- router
@@ -491,6 +513,14 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/readyz", get(readyz))
         .route("/metrics", get(metrics))
         .fallback(not_found)
+        // Metrics wraps everything, including `/metrics` itself and the
+        // fallback, so a scrape of an unknown path is still counted. It sits
+        // inside the request-id layer added by `main`, so ordering is:
+        // request-id -> metrics -> route.
+        .layer(axum::middleware::from_fn_with_state(
+            crate::metrics::Metrics::global(),
+            crate::metrics::record,
+        ))
         .with_state(state)
 }
 

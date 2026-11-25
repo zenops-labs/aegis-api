@@ -244,13 +244,29 @@ async fn readyz_fails_while_the_upstream_is_down() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
 }
 
+/// `/metrics` used to return 501. It now serves Prometheus text exposition,
+/// because an alert on request rate that scrapes an empty series can never fire.
+/// The assertion changed with the behaviour; the old contract is gone, not
+/// silently tolerated.
 #[tokio::test]
-async fn metrics_is_501_and_explains_nothing_internal() {
+async fn metrics_serves_prometheus_text_and_leaks_nothing_internal() {
     let app: Router = test_app().await;
+
+    // One request first, so at least one series exists to render.
+    let (_, _, _) = send(app.clone(), get("/healthz")).await;
+
     let (status, body, _) = send(app, get("/metrics")).await;
-    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
-    let json: serde_json::Value = serde_json::from_str(&body).expect("JSON");
-    assert_eq!(json["code"], "not_implemented");
+    assert_eq!(status, StatusCode::OK);
+
+    // Text exposition, not JSON, and it names the families the dashboards use.
+    assert!(body.contains("aegis_api_requests_total"), "body: {body}");
+    assert!(body.contains("aegis_api_request_duration_seconds"), "body: {body}");
+
+    // The endpoint must not become a way to read internals: no source paths, no
+    // panic text, and no error type names.
+    for forbidden in ["src/", "panicked at", "Error(", "RUST_BACKTRACE"] {
+        assert!(!body.contains(forbidden), "leaked {forbidden:?} in {body}");
+    }
 }
 
 // ------------------------------------------------ the mapping table itself
@@ -427,7 +443,6 @@ async fn every_error_body_carries_a_non_empty_request_id() {
                 .expect("request"),
             "unauthorized",
         ),
-        (get("/metrics"), "not_implemented"),
     ];
 
     for (request, expected_code) in cases {
