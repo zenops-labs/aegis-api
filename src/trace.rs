@@ -219,9 +219,20 @@ pub fn remote_context(trace_id: &str) -> opentelemetry::Context {
         return opentelemetry::Context::new();
     };
 
+    // A valid, arbitrary span id is required here. `SpanId::INVALID` makes the
+    // context non-recording, and OpenTelemetry then DROPS the child span
+    // entirely: no export, no error, no trace in Tempo. That is exactly what
+    // happened -- the POST trace vanished while GET traces, which had no remote
+    // parent, exported normally.
+    //
+    // This id names the caller's span, which the edge was told in the
+    // `traceparent` header. It is only used as the parent link, never recorded as
+    // a span of our own.
+    let span_id: SpanId = SpanId::from_hex("0000000000000001").expect("constant is valid hex");
+
     let span_context: SpanContext = SpanContext::new(
         parsed,
-        SpanId::INVALID,
+        span_id,
         TraceFlags::SAMPLED,
         true,
         TraceState::default(),
