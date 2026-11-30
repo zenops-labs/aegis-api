@@ -260,7 +260,10 @@ async fn metrics_serves_prometheus_text_and_leaks_nothing_internal() {
 
     // Text exposition, not JSON, and it names the families the dashboards use.
     assert!(body.contains("aegis_api_requests_total"), "body: {body}");
-    assert!(body.contains("aegis_api_request_duration_seconds"), "body: {body}");
+    assert!(
+        body.contains("aegis_api_request_duration_seconds"),
+        "body: {body}"
+    );
 
     // The endpoint must not become a way to read internals: no source paths, no
     // panic text, and no error type names.

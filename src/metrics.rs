@@ -22,9 +22,7 @@ use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::Response;
-use prometheus::{
-    Encoder, HistogramVec, IntCounterVec, Opts, Registry, TextEncoder,
-};
+use prometheus::{Encoder, HistogramVec, IntCounterVec, Opts, Registry, TextEncoder};
 
 /// The process-wide registry. Built once; a second build would panic on
 /// duplicate registration, and panicking in a request path is not acceptable.
@@ -94,7 +92,11 @@ impl Metrics {
 /// Record one request. `status` is the final status after every layer ran, which
 /// is why this wraps the router rather than sitting inside a handler: a rejection
 /// from an extractor is still a request the operator needs to count.
-pub async fn record(State(metrics): State<&'static Metrics>, request: Request, next: Next) -> Response {
+pub async fn record(
+    State(metrics): State<&'static Metrics>,
+    request: Request,
+    next: Next,
+) -> Response {
     let method: String = request.method().to_string();
     let started: Instant = Instant::now();
 
@@ -120,19 +122,16 @@ mod tests {
     #[test]
     fn render_includes_both_families_with_the_documented_names() {
         let metrics: Metrics = Metrics::build();
-        metrics
-            .requests
-            .with_label_values(&["GET", "200"])
-            .inc();
-        metrics
-            .duration
-            .with_label_values(&["GET"])
-            .observe(0.05);
+        metrics.requests.with_label_values(&["GET", "200"]).inc();
+        metrics.duration.with_label_values(&["GET"]).observe(0.05);
 
         let text: String = metrics.render().expect("render must not fail");
 
         assert!(text.contains("aegis_api_requests_total"), "{text}");
-        assert!(text.contains("aegis_api_request_duration_seconds"), "{text}");
+        assert!(
+            text.contains("aegis_api_request_duration_seconds"),
+            "{text}"
+        );
         assert!(text.contains("method=\"GET\""), "{text}");
         assert!(text.contains("status=\"200\""), "{text}");
     }
@@ -144,6 +143,9 @@ mod tests {
         // first scrape is recorded as a failed target.
         let metrics: Metrics = Metrics::build();
         let text: String = metrics.render().expect("render must not fail");
-        assert!(text.is_empty() || text.starts_with('#') || text.contains("aegis_api"), "{text}");
+        assert!(
+            text.is_empty() || text.starts_with('#') || text.contains("aegis_api"),
+            "{text}"
+        );
     }
 }

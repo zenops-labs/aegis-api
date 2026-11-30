@@ -36,8 +36,7 @@ impl Telemetry {
         let filter: EnvFilter = EnvFilter::try_from_default_env()
             .unwrap_or_else(|_| EnvFilter::new("info,aegis_api=debug"));
 
-        let exporter_endpoint: Option<String> =
-            std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT").ok();
+        let exporter_endpoint: Option<String> = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT").ok();
 
         let (provider, tracer) = match exporter_endpoint {
             Some(endpoint) => {
@@ -80,9 +79,12 @@ impl Telemetry {
             // `.with_span_list(false)`: the span list adds a nested array to
             // every line and Loki queries over it are awkward. The current
             // span's fields are what a trace-to-log lookup needs.
-            .with(tracing_subscriber::fmt::layer().json()
-                .with_current_span(true)
-                .with_span_list(false))
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .json()
+                    .with_current_span(true)
+                    .with_span_list(false),
+            )
             .try_init()?;
 
         Ok(Telemetry { provider })

@@ -136,7 +136,11 @@ fn traceparent_of(trace: &TraceContext) -> String {
     let span_context = span_ref.span_context();
 
     if span_context.is_valid() {
-        let flags: &str = if span_context.is_sampled() { "01" } else { "00" };
+        let flags: &str = if span_context.is_sampled() {
+            "01"
+        } else {
+            "00"
+        };
         format!(
             "00-{}-{}-{}",
             span_context.trace_id(),
